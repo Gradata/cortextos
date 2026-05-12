@@ -135,6 +135,59 @@ function initializeSchema(db: Database.Database): void {
       source_file TEXT
     );
 
+    -- Adapted from paperclipai/paperclip (MIT) — packages/db/src/schema/cost_events.ts
+    -- Per-event cost rows (one per LLM call) used for monthly budget enforcement.
+    -- Distinct from cost_entries which is the rolled-up daily import from Claude JSONL.
+    CREATE TABLE IF NOT EXISTS cost_events (
+      id TEXT PRIMARY KEY,
+      org TEXT NOT NULL DEFAULT '',
+      agent TEXT NOT NULL,
+      goal_id TEXT,
+      task_id TEXT,
+      provider TEXT NOT NULL DEFAULT 'anthropic',
+      model TEXT NOT NULL,
+      input_tokens INTEGER NOT NULL DEFAULT 0,
+      cached_input_tokens INTEGER NOT NULL DEFAULT 0,
+      output_tokens INTEGER NOT NULL DEFAULT 0,
+      cost_cents INTEGER NOT NULL DEFAULT 0,
+      occurred_at TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    -- Adapted from paperclipai/paperclip (MIT) — packages/db/src/schema/budget_policies.ts
+    -- Tracks per-agent monthly $ budgets. scope_type is currently always 'agent'; left
+    -- in place to make future per-org / per-project caps additive.
+    CREATE TABLE IF NOT EXISTS budget_policies (
+      id TEXT PRIMARY KEY,
+      org TEXT NOT NULL DEFAULT '',
+      scope_type TEXT NOT NULL DEFAULT 'agent',
+      scope_id TEXT NOT NULL,
+      window_kind TEXT NOT NULL DEFAULT 'monthly',
+      amount_cents INTEGER NOT NULL DEFAULT 0,
+      warn_percent INTEGER NOT NULL DEFAULT 80,
+      notify_enabled INTEGER NOT NULL DEFAULT 1,
+      last_alert_threshold INTEGER NOT NULL DEFAULT 0,
+      last_alert_window_start TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    -- Adapted from paperclipai/paperclip (MIT) — packages/db/src/schema/goals.ts
+    -- Self-referencing tree of goals. parent_id NULL = root. level is free-text
+    -- ('north_star' / 'goal' / 'task' etc.).
+    CREATE TABLE IF NOT EXISTS goals (
+      id TEXT PRIMARY KEY,
+      org TEXT NOT NULL DEFAULT '',
+      title TEXT NOT NULL,
+      description TEXT,
+      level TEXT NOT NULL DEFAULT 'goal',
+      status TEXT NOT NULL DEFAULT 'planned',
+      parent_id TEXT,
+      owner_agent TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
     CREATE TABLE IF NOT EXISTS sync_meta (
       file_path TEXT PRIMARY KEY,
       mtime REAL NOT NULL,
@@ -173,7 +226,25 @@ function initializeSchema(db: Database.Database): void {
     CREATE INDEX IF NOT EXISTS idx_messages_to ON messages(to_agent);
     CREATE INDEX IF NOT EXISTS idx_messages_org ON messages(org);
     CREATE INDEX IF NOT EXISTS idx_messages_timestamp ON messages(timestamp);
+
+    CREATE INDEX IF NOT EXISTS idx_cost_events_org_occurred ON cost_events(org, occurred_at);
+    CREATE INDEX IF NOT EXISTS idx_cost_events_agent_occurred ON cost_events(org, agent, occurred_at);
+    CREATE INDEX IF NOT EXISTS idx_cost_events_goal ON cost_events(goal_id);
+
+    CREATE INDEX IF NOT EXISTS idx_budget_policies_scope ON budget_policies(org, scope_type, scope_id);
+
+    CREATE INDEX IF NOT EXISTS idx_goals_org ON goals(org);
+    CREATE INDEX IF NOT EXISTS idx_goals_parent ON goals(parent_id);
   `);
+
+  // Additive ALTER for tasks.goal_id (CREATE TABLE IF NOT EXISTS won't add
+  // columns to a pre-existing tasks table on upgrade). Wrapped to be idempotent.
+  try {
+    db.exec(`ALTER TABLE tasks ADD COLUMN goal_id TEXT`);
+  } catch (err) {
+    const msg = (err as Error).message ?? '';
+    if (!msg.includes('duplicate column name')) throw err;
+  }
 }
 
 // globalThis singleton survives Next.js hot reload
