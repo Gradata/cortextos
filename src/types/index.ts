@@ -165,6 +165,12 @@ export interface AgentConfig {
   day_mode_start?: string;
   day_mode_end?: string;
   communication_style?: string;
+  /**
+   * Per-agent monthly spend cap in USD. Optional — undefined means no cap.
+   * Enforcement (Paperclip port): logs + sends a Telegram alert at warn% and
+   * 100% of the cap. Does NOT auto-pause the agent in v1.
+   */
+  budget_usd_monthly?: number;
   approval_rules?: {
     always_ask: string[];
     never_ask: string[];
