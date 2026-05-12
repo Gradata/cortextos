@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { Sidebar } from './sidebar';
 import { Topbar } from './topbar';
 import { BottomNav } from './bottom-nav';
+import { MobileBottomNav } from '@/components/mobile/MobileBottomNav';
 import { OrgContext } from '@/hooks/use-org';
 import {
   Sheet,
@@ -60,8 +61,14 @@ export function DashboardShell({ orgs, children }: DashboardShellProps) {
             {children}
           </main>
 
-          {/* Mobile bottom navigation */}
-          <BottomNav />
+          {/* Mobile bottom navigation (Paperclip port) */}
+          <MobileBottomNav />
+          {/* Legacy: full BottomNav with More menu — kept available, currently
+              hidden behind the Paperclip nav's z-30 cover; remove when
+              MobileBottomNav reaches feature parity. */}
+          <div className="hidden">
+            <BottomNav />
+          </div>
         </div>
       </div>
     </OrgContext.Provider>
